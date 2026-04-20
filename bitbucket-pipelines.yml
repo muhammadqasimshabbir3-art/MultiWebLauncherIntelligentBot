@@ -1,0 +1,173 @@
+definitions:
+  steps:
+    - step: &run-pre-commit
+        name: Run Pre-Commit
+        image: python:3.11
+        script:
+          - pip install uv pre-commit
+          - uv pip install --system pre-commit
+          - pre-commit install
+          - pre-commit run --all-files
+
+    - step: &run-pytest
+        name: Run Pytest Unit Tests
+        image: python:3.11
+        script:
+          # Install UV
+          - pip install uv
+          # Install dependencies using UV (system-wide for CI)
+          - uv pip install --system -e .
+          - uv pip install --system pytest pytest-cov
+          # Run tests
+          - pytest tests/ --cov=src --cov=ta_sdk --cov-report=term-missing
+
+    - step: &run-build
+        name: Build Python Package
+        image: python:3.11
+        script:
+          # Install UV and build tools
+          - pip install uv build twine
+          # Install project dependencies (system-wide for CI)
+          - uv pip install --system -e .
+          # Build the package
+          - python -m build
+        artifacts:
+          - dist/*
+
+    # ============================================
+    # DEPLOYMENT STEPS
+    # ============================================
+
+    - step: &deploy-robocloud
+        name: Deploy to Robocloud
+        image: python:3.11
+        script:
+          # Verify required environment variables are set
+          - |
+            if [ -z "$ROBOCORP_WORKSPACE_ID" ]; then
+              echo "❌ ERROR: ROBOCORP_WORKSPACE_ID is not set!"
+              echo "Please add ROBOCORP_WORKSPACE_ID to Repository Variables"
+              exit 1
+            fi
+            if [ -z "$ROBOCORP_API_KEY" ]; then
+              echo "❌ ERROR: ROBOCORP_API_KEY is not set!"
+              echo "Please add ROBOCORP_API_KEY to Repository Variables (mark as Secured)"
+              exit 1
+            fi
+            echo "✅ Environment variables verified"
+            echo "📋 Workspace ID: $ROBOCORP_WORKSPACE_ID"
+            if [ ! -z "$ROBOCORP_PROCESS_ID" ]; then
+              echo "📋 Process ID: $ROBOCORP_PROCESS_ID (will trigger after deployment)"
+            else
+              echo "ℹ️  Process ID not set (skipping auto-trigger)"
+            fi
+          # Install UV and Robocorp CLI
+          - echo "📦 Installing UV and Robocorp CLI..."
+          - pip install uv robocorp
+          # Install project dependencies (system-wide for CI)
+          - echo "📦 Installing project dependencies..."
+          - uv pip install --system -e .
+          # Authenticate with Robocorp
+          - echo "🔐 Authenticating with Robocorp..."
+          - |
+            robocorp login --key $ROBOCORP_API_KEY || {
+              echo "❌ Authentication failed!"
+              echo "Please verify ROBOCORP_API_KEY is correct"
+              exit 1
+            }
+          # Deploy to Robocloud
+          - echo "🚀 Deploying to Robocloud workspace: $ROBOCORP_WORKSPACE_ID"
+          - echo "📁 Robot name: Add_Tags_On_Kaggle_NoteBook"
+          - |
+            robocorp cloud push \
+              --workspace $ROBOCORP_WORKSPACE_ID \
+              --directory . \
+              --robot-name "Add_Tags_On_Kaggle_NoteBook" || {
+              echo "❌ Deployment failed!"
+              exit 1
+            }
+          # Optional: Trigger process if PROCESS_ID is set
+          - |
+            if [ ! -z "$ROBOCORP_PROCESS_ID" ]; then
+              echo "▶️  Triggering process: $ROBOCORP_PROCESS_ID"
+              robocorp cloud run \
+                --workspace $ROBOCORP_WORKSPACE_ID \
+                --process $ROBOCORP_PROCESS_ID || {
+                echo "⚠️  Process trigger failed (deployment was successful)"
+                exit 0
+              }
+              echo "✅ Process triggered successfully"
+            else
+              echo "ℹ️  Skipping process trigger (ROBOCORP_PROCESS_ID not set)"
+            fi
+        after-script:
+          - echo "✅ Deployment to Robocloud completed successfully"
+
+    - step: &deploy-server
+        name: Deploy to Server
+        image: atlassian/default-image:3
+        script:
+          # Setup SSH
+          - mkdir -p ~/.ssh
+          - echo "$SSH_PRIVATE_KEY" > ~/.ssh/id_rsa
+          - chmod 600 ~/.ssh/id_rsa
+          - ssh-keyscan -H $DEPLOY_HOST >> ~/.ssh/known_hosts
+          # Deploy files
+          - echo "Deploying to server: $DEPLOY_HOST"
+          - |
+            rsync -avz --exclude '.git' \
+              --exclude '.venv' \
+              --exclude '__pycache__' \
+              --exclude '*.pyc' \
+              --exclude 'output/' \
+              ./ $DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/
+          # Optional: Restart service
+          - |
+            if [ ! -z "$RESTART_COMMAND" ]; then
+              ssh $DEPLOY_USER@$DEPLOY_HOST "$RESTART_COMMAND"
+            fi
+        after-script:
+          - echo "✅ Deployment to server completed"
+
+pipelines:
+  # Default pipeline (for pull requests and feature branches)
+  default:
+    - parallel:
+        - step: *run-pre-commit
+        - step: *run-pytest
+        - step: *run-build
+
+  # Master/Main branch - Full CI/CD with deployment
+  branches:
+    master:
+      - parallel:
+          - step: *run-pre-commit
+          - step: *run-pytest
+          - step: *run-build
+      # Uncomment ONE of the following deployment options:
+
+      # Option 1: Deploy to Robocloud (Recommended)
+      - step: *deploy-robocloud
+
+      # Option 2: Deploy to Custom Server (Uncomment if using)
+      # - step: *deploy-server
+
+    main:
+      - parallel:
+          - step: *run-pre-commit
+          - step: *run-pytest
+          - step: *run-build
+      # Uncomment ONE of the following deployment options:
+
+      # Option 1: Deploy to Robocloud (Recommended)
+      - step: *deploy-robocloud
+
+      # Option 2: Deploy to Custom Server (Uncomment if using)
+      # - step: *deploy-server
+
+  # Other branches - Only run tests
+  '**/*':
+    - parallel:
+        - step: *run-pre-commit
+        - step: *run-pytest
+        - step: *run-build

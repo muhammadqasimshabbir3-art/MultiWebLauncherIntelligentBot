@@ -1,0 +1,28 @@
+---
+uid: BASIC_AUTOMATE_MULTI_WEBOPENING
+name: Basic Automate Multi Web Opening
+description: |-
+  Automation bot for multiple web opening tasks including Geo News, Kaggle, and Zindi
+author:
+  Automation Team
+source:
+  https://bitbucket.org/your-repo/basic_AutomateMultiWebopening
+workflow:
+  - step_id: "web_automation"
+    title: Web Automation
+    description: Automate web interactions for multiple sites
+    step_type: sequential
+    steps:
+      - step_id: "geo_news_automation"
+        title: Geo News Automation
+        description: Automate Geo News search and navigation
+        step_type: sequential
+      - step_id: "kaggle_automation"
+        title: Kaggle Automation
+        description: Automate Kaggle login and file operations
+        step_type: sequential
+      - step_id: "zindi_automation"
+        title: Zindi Automation
+        description: Automate Zindi login and submission downloads
+        step_type: sequential
+

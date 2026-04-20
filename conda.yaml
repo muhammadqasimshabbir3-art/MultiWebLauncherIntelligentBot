@@ -1,0 +1,27 @@
+# For more details on the format and content:
+# https://github.com/robocorp/rcc/blob/master/docs/recipes.md#what-is-in-condayaml
+# Tip: Adding a link to the release notes of the packages helps maintenance and security.
+
+channels:
+  # Define conda channels here.
+  - conda-forge
+
+dependencies:
+  - python=3.10.12
+  - pip=25.1.1
+  - setuptools>=65.5.1
+  - uv=0.7.9
+  - robocorp-truststore=0.8.0
+  - pip:
+      # NOTE: Do not edit this. If you want to add packages to this
+      # DW, add them to `pyproject.toml` instead.
+      - hatchling
+      - robocorp-tasks
+      - selenium>=4.15.0
+      - webdriver-manager>=4.0.0
+      - pydantic>=2.0.0
+      - pydantic-settings>=2.8.1
+      - requests>=2.32.0
+      - python-dotenv>=1.0.0
+      - pre-commit>=4.4.0
+
